@@ -4,7 +4,7 @@ VRChat のアバターに入れる、跳ぶたびに前へ加速する Modular A
 
 A Modular Avatar prefab that pushes your VRChat avatar forward every time you jump. Works in both Desktop and VR. No gestures needed.
 
-> 状態：0.1.0。VRChat での実測はこれからです。
+> 状態：0.2.0。VRChat の Desktop モード（60fps）で、歩きながら20回跳んで20回とも加速した（最高 5.9m/s、歩きは 2.0m/s）。VR モードでの確認はこれから。
 
 ## 要るもの
 
@@ -30,19 +30,30 @@ A Modular Avatar prefab that pushes your VRChat avatar forward every time you ju
 | メニュー | 種類 | 役割 |
 |---|---|---|
 | JumpBoost / JumpBoost | トグル | オンとオフ。既定はオン |
-| JumpBoost / Speed | ダイヤル | 速さ。既定は 0.5 |
+| JumpBoost / Speed | ダイヤル | 頂点から板を置いておく長さ（0 で 0.4 秒、1 で 2.0 秒）。長いほど遠くまで滑る。既定は 0.5 |
 
-跳躍の頂点を過ぎると、足元に見えない板を短く出したり消したりして、前へ押し出します。着地すると止まります。
+跳躍の頂点を過ぎると、足元のすぐ下に見えない板を置きます。板に乗るたびに前へ押され、ジャンプのたびに走るより速く進みます。板を置く時間が過ぎると板をどけて、ふつうに着地します。
+
+Desktop モードで測った値（歩きながら跳んだとき）：
+
+| | 平均の速さ | 最高の速さ |
+|---|---|---|
+| JumpBoost オフ | 2.00 m/s | 2.1 m/s |
+| JumpBoost オン（Speed 0.5） | 3.50 m/s | 5.9 m/s |
 
 ## しくみ
 
 | パラメータ | 型 | 同期 | 役割 |
 |---|---|---|---|
 | JB_On | Bool | しない | オンとオフ |
-| JB_Speed | Float | しない | 速さ |
-| JB_Dbg | Int | しない | 状態の番号（0 止める・1 待つ・2 上昇・3 板を出す・4 押した直後・5 着地を待つ）。OSC で見る用 |
+| JB_Speed | Float | しない | 板を置いておく長さ |
+| JB_Drop | Float | しない | 調整用。板を置く深さ（0〜1 が足元の 0〜5cm 下）。既定は 0.2（1cm 下） |
+| JB_Pivot | Float | しない | 調整用。板の原点を板の後ろへずらす量（0〜1 が 0〜1m）。既定は 0.5 |
+| JB_Dbg | Int | しない | 状態の番号（0 止める・1 待つ・2 上昇・3 板を置く・4 板をどけた直後・5 着地を待つ）。OSC で見る用 |
 
 すべて自分の画面だけで動き、同期のパラメータを使いません。
+
+板は、JumpBoost がオンの間ずっと出したままにし、使わないときは足元の 10m 下へどけておきます。出した直後の板には、そのジャンプでは乗れなかったためです。
 
 ## 作り直し
 

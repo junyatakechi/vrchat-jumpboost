@@ -12,8 +12,8 @@ using VRC.SDKBase;
 namespace JayT.JumpBoost.Editor
 {
     /// <summary>
-    /// Generates the JumpBoost gimmick: every jump, a hidden plate is shown repeatedly from the apex
-    /// until the player touches it, which pushes the player forward. Installed with Modular Avatar.
+    /// Generates the JumpBoost gimmick: every jump, a plate is moved to just below the feet from the apex
+    /// for a while. Each time the player lands on it, the player is pushed forward. Installed with Modular Avatar.
     /// </summary>
     public static class JumpBoostBuilder
     {
@@ -24,14 +24,26 @@ namespace JayT.JumpBoost.Editor
         public const string PrmOn = "JB_On";
         public const string PrmSpeed = "JB_Speed";
         public const string PrmDebug = "JB_Dbg";
+        // Tuning only: how far below the feet the plate sits while gliding, 0..1 maps to 0..MaxDrop metres.
+        public const string PrmDrop = "JB_Drop";
+        // Tuning only: how far behind the box the pivot sits, 0..1 maps to 0..MaxPivotBack metres.
+        public const string PrmPivot = "JB_Pivot";
 
-        // Plate offset at JB_Speed = 1. The box stays under the feet; only its pivot moves back.
-        const float MaxOffset = 3f;
-        // One pulse = shown for PulseOnFrames, hidden for PulseOffFrames (60 fps frames).
-        const int PulseOnFrames = 2;
-        const int PulseOffFrames = 2;
-        // How many pulses to try after the apex before giving up.
-        const float PulseLoops = 10f;
+        // While gliding, the plate sits JB_Drop * MaxDrop below the feet. The player lands on it once falling fast
+        // enough to cross this gap in one frame, so a smaller gap catches the player sooner after the apex.
+        const float MaxDrop = 0.05f;
+        const float DefaultDrop = 0.2f;
+        // While JumpBoost is on but not gliding, the plate stays shown, parked this far below the feet. A plate
+        // that has just been shown does not catch the player in the same jump, so it is moved instead of shown.
+        const float Park = 10f;
+        const float PlateSize = 3f;
+        // The plate's pivot sits this far behind its box. The player is pushed from the pivot towards the box,
+        // so a pivot behind the box pushes forward.
+        const float MaxPivotBack = 1f;
+        const float DefaultPivot = 0.5f;
+        // How long the plate stays after the apex, at JB_Speed = 0 and 1. The longer it stays, the faster the push.
+        const float MinGlide = 0.4f;
+        const float MaxGlide = 2.0f;
 
         [MenuItem("JayT/JumpBoost/Build Assets")]
         public static void Build()
@@ -76,7 +88,8 @@ namespace JayT.JumpBoost.Editor
 
         class Clips
         {
-            public AnimationClip Off, Pulse, Hold, Speed;
+            public AnimationClip Off, Parked, Hold, Pivot;
+            public Motion Glide;
         }
 
         static Clips BuildClips()
@@ -86,25 +99,50 @@ namespace JayT.JumpBoost.Editor
             c.Off = NewClip("JB_PlateOff", 1f / 60f, false);
             SetConst(c.Off, typeof(GameObject), "m_IsActive", 0f, 1f / 60f);
             SetConst(c.Off, typeof(BoxCollider), "m_Enabled", 0f, 1f / 60f);
+            SetConst(c.Off, typeof(BoxCollider), "m_Center.y", -Park, 1f / 60f);
 
-            // Settle time after a push or a landing, before the next jump can arm the plate.
-            c.Hold = NewClip("JB_Hold", 0.15f, false);
-            SetConst(c.Hold, typeof(GameObject), "m_IsActive", 0f, 0.15f);
-            SetConst(c.Hold, typeof(BoxCollider), "m_Enabled", 0f, 0.15f);
+            c.Parked = BuildPlate("JB_PlateParked", 1f / 60f, -Park);
 
-            float on = PulseOnFrames / 60f;
-            float len = (PulseOnFrames + PulseOffFrames) / 60f;
-            c.Pulse = NewClip("JB_Pulse", len, true);
-            SetSteps(c.Pulse, typeof(GameObject), "m_IsActive", on, len);
-            SetSteps(c.Pulse, typeof(BoxCollider), "m_Enabled", on, len);
-            // A small wiggle so the collider counts as moved while it is shown.
-            var wiggle = new AnimationCurve(new Keyframe(0f, 0.15f), new Keyframe(1f / 60f, 0.16f), new Keyframe(on, 0.15f), new Keyframe(len, 0.15f));
-            SetCurve(c.Pulse, typeof(BoxCollider), "m_Center.y", wiggle, true);
+            // Settle time after a glide, before the next jump can arm the plate.
+            c.Hold = BuildPlate("JB_Hold", 0.15f, -Park);
 
-            c.Speed = NewClip("JB_Speed", 1f, false);
-            SetCurve(c.Speed, typeof(Transform), "m_LocalPosition.z", AnimationCurve.Linear(0f, 0f, 1f, -MaxOffset), false);
-            SetCurve(c.Speed, typeof(BoxCollider), "m_Center.z", AnimationCurve.Linear(0f, 0f, 1f, MaxOffset), false);
+            c.Pivot = NewClip("JB_Pivot", 1f, false);
+            SetCurve(c.Pivot, typeof(Transform), "m_LocalPosition.z", Line(0f, -MaxPivotBack), false);
+            SetCurve(c.Pivot, typeof(BoxCollider), "m_Center.z", Line(0f, MaxPivotBack), false);
+
+            // Glide: the plate is under the feet for MinGlide..MaxGlide seconds. A blend tree of clips of different
+            // lengths plays for a length between them, so JB_Speed sets how long the plate stays. JB_Drop sets the gap.
+            var tree = new BlendTree
+            {
+                name = "JB_Glide",
+                blendType = BlendTreeType.FreeformCartesian2D,
+                blendParameter = PrmSpeed,
+                blendParameterY = PrmDrop,
+                hideFlags = HideFlags.HideInHierarchy,
+            };
+            tree.AddChild(BuildPlate("JB_Glide_Short_Near", MinGlide, 0f), new Vector2(0f, 0f));
+            tree.AddChild(BuildPlate("JB_Glide_Long_Near", MaxGlide, 0f), new Vector2(1f, 0f));
+            tree.AddChild(BuildPlate("JB_Glide_Short_Far", MinGlide, -MaxDrop), new Vector2(0f, 1f));
+            tree.AddChild(BuildPlate("JB_Glide_Long_Far", MaxGlide, -MaxDrop), new Vector2(1f, 1f));
+            c.Glide = tree;
             return c;
+        }
+
+        static AnimationClip BuildPlate(string name, float length, float centerY)
+        {
+            var clip = NewClip(name, length, false);
+            SetConst(clip, typeof(GameObject), "m_IsActive", 1f, length);
+            SetConst(clip, typeof(BoxCollider), "m_Enabled", 1f, length);
+            SetConst(clip, typeof(BoxCollider), "m_Center.y", centerY, length);
+            return clip;
+        }
+
+        static AnimationCurve Line(float from, float to)
+        {
+            var curve = new AnimationCurve(new Keyframe(0f, from), new Keyframe(1f, to));
+            AnimationUtility.SetKeyRightTangentMode(curve, 0, AnimationUtility.TangentMode.Linear);
+            AnimationUtility.SetKeyLeftTangentMode(curve, 1, AnimationUtility.TangentMode.Linear);
+            return curve;
         }
 
         static AnimatorController BuildController(Clips clips)
@@ -113,47 +151,51 @@ namespace JayT.JumpBoost.Editor
             AssetDatabase.DeleteAsset(path);
             var ac = AnimatorController.CreateAnimatorControllerAtPath(path);
             ac.RemoveLayer(0);
+            AssetDatabase.AddObjectToAsset(clips.Glide, ac);
 
             ac.AddParameter(PrmOn, AnimatorControllerParameterType.Bool);
             ac.AddParameter(PrmSpeed, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmDebug, AnimatorControllerParameterType.Int);
+            ac.AddParameter(PrmPivot, AnimatorControllerParameterType.Float);
+            ac.AddParameter(PrmDrop, AnimatorControllerParameterType.Float);
             ac.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
             ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
             ac.AddParameter("VelocityY", AnimatorControllerParameterType.Float);
 
-            // Layer 1: plate offset from JB_Speed.
-            var speedSm = NewLayer(ac, "JB_Speed");
-            var speed = speedSm.AddState("Speed");
-            speed.motion = clips.Speed;
-            speed.writeDefaultValues = true;
-            speed.timeParameterActive = true;
-            speed.timeParameter = PrmSpeed;
-
-            // Layer 2: arm on takeoff, pulse the plate from the apex until it is touched.
+            // Arm on takeoff, show the plate from the apex for the glide time. Landing on the plate makes
+            // Grounded true for a frame, so the glide ends by time only.
             var sm = NewLayer(ac, "JB_Dash");
             var off = State(sm, "Off", clips.Off, 0);
-            var armed = State(sm, "Armed", clips.Off, 1);
-            var rising = State(sm, "Rising", clips.Off, 2);
-            var pulse = State(sm, "Pulse", clips.Pulse, 3);
+            var armed = State(sm, "Armed", clips.Parked, 1);
+            var rising = State(sm, "Rising", clips.Parked, 2);
+            var glide = State(sm, "Glide", clips.Glide, 3);
             var done = State(sm, "Done", clips.Hold, 4);
-            var settle = State(sm, "Settle", clips.Off, 5);
+            var settle = State(sm, "Settle", clips.Parked, 5);
             sm.defaultState = off;
 
             Tr(off, armed, c => { c.If(PrmOn); c.If("IsLocal"); });
             Tr(armed, off, c => c.IfNot(PrmOn));
             Tr(armed, rising, c => { c.IfNot("Grounded"); c.Greater("VelocityY", 0.1f); });
-            Tr(rising, pulse, c => c.Less("VelocityY", 0f));
+            Tr(rising, glide, c => c.Less("VelocityY", 0f));
             Tr(rising, settle, c => c.If("Grounded"));
-            Tr(pulse, done, c => c.If("Grounded"));
-            var giveUp = pulse.AddTransition(done);
-            giveUp.hasExitTime = true;
-            giveUp.exitTime = PulseLoops;
-            giveUp.duration = 0f;
+            var glideEnd = glide.AddTransition(done);
+            glideEnd.hasExitTime = true;
+            glideEnd.exitTime = 1f;
+            glideEnd.duration = 0f;
             var afterHold = done.AddTransition(settle);
             afterHold.hasExitTime = true;
             afterHold.exitTime = 1f;
             afterHold.duration = 0f;
             Tr(settle, armed, c => c.If("Grounded"));
+
+            // Pivot offset, set by JB_Pivot through motion time.
+            var tunePivot = NewLayer(ac, "JB_Pivot");
+            var pivotState = tunePivot.AddState("Pivot");
+            pivotState.motion = clips.Pivot;
+            pivotState.writeDefaultValues = true;
+            pivotState.timeParameterActive = true;
+            pivotState.timeParameter = PrmPivot;
+            tunePivot.defaultState = pivotState;
 
             EditorUtility.SetDirty(ac);
             return ac;
@@ -209,8 +251,9 @@ namespace JayT.JumpBoost.Editor
                 var plate = new GameObject(PlatePath);
                 plate.transform.SetParent(go.transform, false);
                 var box = plate.AddComponent<BoxCollider>();
-                box.size = new Vector3(1f, 0f, 1f);
-                box.center = new Vector3(0f, 0.15f, 0f);
+                plate.transform.localPosition = new Vector3(0f, 0f, -DefaultPivot * MaxPivotBack);
+                box.size = new Vector3(PlateSize, 0f, PlateSize);
+                box.center = new Vector3(0f, -Park, DefaultPivot * MaxPivotBack);
                 box.isTrigger = false;
                 plate.SetActive(false);
 
@@ -223,6 +266,8 @@ namespace JayT.JumpBoost.Editor
                 var prms = go.AddComponent<ModularAvatarParameters>();
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmOn, syncType = ParameterSyncType.Bool, localOnly = true, saved = true, defaultValue = 1f, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmSpeed, syncType = ParameterSyncType.Float, localOnly = true, saved = true, defaultValue = 0.5f, hasExplicitDefaultValue = true });
+                prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmPivot, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultPivot, hasExplicitDefaultValue = true });
+                prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmDrop, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultDrop, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmDebug, syncType = ParameterSyncType.Int, localOnly = true, saved = false, defaultValue = 0f, hasExplicitDefaultValue = true });
 
                 var installer = go.AddComponent<ModularAvatarMenuInstaller>();
@@ -301,12 +346,6 @@ namespace JayT.JumpBoost.Editor
         static void SetConst(AnimationClip clip, System.Type type, string prop, float value, float length)
         {
             SetCurve(clip, type, prop, new AnimationCurve(new Keyframe(0f, value), new Keyframe(length, value)), true);
-        }
-
-        static void SetSteps(AnimationClip clip, System.Type type, string prop, float onUntil, float length)
-        {
-            var curve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(onUntil, 0f), new Keyframe(length, 0f));
-            SetCurve(clip, type, prop, curve, true);
         }
 
         static void SetCurve(AnimationClip clip, System.Type type, string prop, AnimationCurve curve, bool constant)
