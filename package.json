@@ -1,0 +1,16 @@
+{
+  "name": "com.jayt.vrchat-jumpboost",
+  "version": "0.1.0",
+  "displayName": "JayT JumpBoost",
+  "description": "A Modular Avatar prefab that pushes a VRChat avatar forward on every jump. Speed is set from an Expression menu radial.",
+  "unity": "2022.3",
+  "dependencies": {},
+  "vpmDependencies": {
+    "com.vrchat.avatars": ">=3.10.5",
+    "nadena.dev.modular-avatar": ">=1.19.1"
+  },
+  "keywords": ["vrchat", "avatar", "modular-avatar", "jump", "locomotion"],
+  "author": { "name": "JayT", "url": "https://github.com/junyatakechi" },
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/junyatakechi/vrchat-jumpboost.git" }
+}
