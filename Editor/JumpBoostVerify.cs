@@ -55,8 +55,8 @@ namespace JayT.JumpBoost.Editor
                 sb.AppendLine("Synced bits used: " + prms.CalcTotalCost() + " / 256");
                 var menu = desc.expressionsMenu;
                 sb.AppendLine("Top menu: " + string.Join(", ", menu.controls.Select(c => c.name)));
-                var plate = clone.transform.Find("JayT_JumpBoost/Plate");
-                sb.AppendLine("Plate path: " + (plate ? "JayT_JumpBoost/Plate found, active=" + plate.gameObject.activeSelf : "MISSING (path may be renamed)"));
+                var plate = clone.transform.Find("JayT_JumpBoost/Tilt/Plate");
+                sb.AppendLine("Plate path: " + (plate ? "JayT_JumpBoost/Tilt/Plate found, active=" + plate.gameObject.activeSelf : "MISSING (path may be renamed)"));
             }
             catch (System.Exception e)
             {

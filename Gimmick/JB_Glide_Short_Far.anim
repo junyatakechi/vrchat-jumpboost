@@ -43,7 +43,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_IsActive
-    path: Plate
+    path: Tilt/Plate
     classID: 1
     script: {fileID: 0}
     flags: 16
@@ -73,7 +73,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_Enabled
-    path: Plate
+    path: Tilt/Plate
     classID: 65
     script: {fileID: 0}
     flags: 16
@@ -103,7 +103,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_Center.y
-    path: Plate
+    path: Tilt/Plate
     classID: 65
     script: {fileID: 0}
     flags: 16
@@ -116,7 +116,7 @@ AnimationClip:
   m_ClipBindingConstant:
     genericBindings:
     - serializedVersion: 2
-      path: 2959079519
+      path: 3159458006
       attribute: 2086281974
       script: {fileID: 0}
       typeID: 1
@@ -125,7 +125,7 @@ AnimationClip:
       isIntCurve: 0
       isSerializeReferenceCurve: 0
     - serializedVersion: 2
-      path: 2959079519
+      path: 3159458006
       attribute: 3305885265
       script: {fileID: 0}
       typeID: 65
@@ -134,7 +134,7 @@ AnimationClip:
       isIntCurve: 0
       isSerializeReferenceCurve: 0
     - serializedVersion: 2
-      path: 2959079519
+      path: 3159458006
       attribute: 1394318531
       script: {fileID: 0}
       typeID: 65
@@ -190,7 +190,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_IsActive
-    path: Plate
+    path: Tilt/Plate
     classID: 1
     script: {fileID: 0}
     flags: 16
@@ -220,7 +220,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_Enabled
-    path: Plate
+    path: Tilt/Plate
     classID: 65
     script: {fileID: 0}
     flags: 16
@@ -250,7 +250,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_Center.y
-    path: Plate
+    path: Tilt/Plate
     classID: 65
     script: {fileID: 0}
     flags: 16

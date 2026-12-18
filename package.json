@@ -1,8 +1,8 @@
 {
   "name": "com.jayt.vrchat-jumpboost",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "JayT JumpBoost",
-  "description": "A Modular Avatar prefab that pushes a VRChat avatar forward on every jump. Speed is set from an Expression menu radial.",
+  "description": "A Modular Avatar prefab that lifts a VRChat avatar up and pushes it forward on every jump. Height and glide time are set from Expression menu radials.",
   "unity": "2022.3",
   "dependencies": {},
   "vpmDependencies": {
