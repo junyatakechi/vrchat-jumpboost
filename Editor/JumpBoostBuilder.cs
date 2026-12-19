@@ -20,7 +20,7 @@ namespace JayT.JumpBoost.Editor
     {
         public const string Root = "Packages/com.jayt.vrchat-jumpboost/Gimmick";
         public const string PrefabPath = Root + "/JayT_JumpBoost.prefab";
-        // The plate sits under a Tilt object at the feet. Tilt leans the plate while climbing; JB_Pivot moves the plate itself.
+        // The plate sits under a Tilt object at the feet. Tilt leans the plate while climbing; the speed setting moves the plate itself.
         const string TiltPath = "Tilt";
         const string PlatePath = TiltPath + "/Plate";
 
@@ -30,8 +30,8 @@ namespace JayT.JumpBoost.Editor
         public const string PrmTilt = "JB_Tilt";
         // Tuning only: how far below the feet the plate sits, 0..1 maps to 0..MaxDrop metres.
         public const string PrmDrop = "JB_Drop";
-        // Tuning only: how far behind the box the pivot sits, 0..1 maps to 0..MaxPivotBack metres.
-        public const string PrmPivot = "JB_Pivot";
+        // The dash speed. 0..1 maps to 0..MaxPivotBack metres between the plate's pivot and its box.
+        public const string PrmSpeed = "JB_DashSpeed";
 
         // The plate sits JB_Drop * MaxDrop below the feet. The player lands on it once falling fast
         // enough to cross this gap in one frame, so a smaller gap catches the player sooner after the apex.
@@ -41,10 +41,14 @@ namespace JayT.JumpBoost.Editor
         // that has just been shown does not catch the player in the same jump, so it is moved instead of shown.
         const float Park = 10f;
         const float PlateSize = 3f;
-        // The plate's pivot sits this far behind its box. The player is pushed from the pivot towards the box,
-        // so a pivot behind the box pushes forward.
-        const float MaxPivotBack = 1f;
-        const float DefaultPivot = 0.5f;
+        // The plate's pivot sits behind its box, which stays under the feet. The dash speed is proportional to this
+        // distance: at 0 there is no dash, and 0.5 m is the speed of version 0.5.0, so 4 m is 8 times that.
+        const float MaxPivotBack = 4f;
+        const float DefaultSpeed = 0.25f;
+        // At 3 times or more, a walking player is thrown off at the moment of landing on the plate. So the player lands
+        // at BoardPivotBack, and the chosen speed is set BoardTime after landing, which does not throw the player off.
+        const float BoardPivotBack = 0.5f;
+        const float BoardTime = 0.2f;
         // While the plate is there, it leans up towards the front. It follows the player, so the player keeps climbing
         // by walking, and only moves by walking, whatever VelocityZ says. Removing the plate is what starts the dash.
         const float MaxTilt = 60f;
@@ -99,7 +103,7 @@ namespace JayT.JumpBoost.Editor
 
         class Clips
         {
-            public AnimationClip Off, Parked, Hold, Pivot, Level, Tilt;
+            public AnimationClip Off, Parked, Hold, Board, Speed, Level, Tilt;
             public Motion Climb;
         }
 
@@ -117,9 +121,13 @@ namespace JayT.JumpBoost.Editor
             // Settle time after the plate is removed, before the next jump can arm the plate.
             c.Hold = BuildPlate("JB_Hold", 0.15f, -Park);
 
-            c.Pivot = NewClip("JB_Pivot", 1f, false);
-            SetCurve(c.Pivot, typeof(Transform), "m_LocalPosition.z", Line(0f, -MaxPivotBack), false);
-            SetCurve(c.Pivot, typeof(BoxCollider), "m_Center.z", Line(0f, MaxPivotBack), false);
+            c.Board = NewClip("JB_Board", BoardTime, false);
+            SetConst(c.Board, typeof(Transform), "m_LocalPosition.z", -BoardPivotBack, BoardTime);
+            SetConst(c.Board, typeof(BoxCollider), "m_Center.z", BoardPivotBack, BoardTime);
+
+            c.Speed = NewClip("JB_DashSpeed", 1f, false);
+            SetCurve(c.Speed, typeof(Transform), "m_LocalPosition.z", Line(0f, -MaxPivotBack), false);
+            SetCurve(c.Speed, typeof(BoxCollider), "m_Center.z", Line(0f, MaxPivotBack), false);
 
             BuildTilt(c);
 
@@ -205,7 +213,7 @@ namespace JayT.JumpBoost.Editor
 
             ac.AddParameter(PrmOn, AnimatorControllerParameterType.Bool);
             ac.AddParameter(PrmDebug, AnimatorControllerParameterType.Int);
-            ac.AddParameter(PrmPivot, AnimatorControllerParameterType.Float);
+            ac.AddParameter(PrmSpeed, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmDrop, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmTilt, AnimatorControllerParameterType.Float);
             ac.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
@@ -234,14 +242,28 @@ namespace JayT.JumpBoost.Editor
             dashEnd.duration = 0f;
             Tr(settle, armed, c => c.If("Grounded"));
 
-            // Pivot offset, set by JB_Pivot through motion time.
-            var tunePivot = NewLayer(ac, "JB_Pivot");
-            var pivotState = tunePivot.AddState("Pivot");
-            pivotState.motion = clips.Pivot;
-            pivotState.writeDefaultValues = true;
-            pivotState.timeParameterActive = true;
-            pivotState.timeParameter = PrmPivot;
-            tunePivot.defaultState = pivotState;
+            // Dash speed, set by JB_DashSpeed through motion time once the player stands on the plate. It stays until
+            // the player is back on the ground (JB_Dbg 0 to 2).
+            var speedLayer = NewLayer(ac, "JB_DashSpeed");
+            var waitState = speedLayer.AddState("Wait");
+            waitState.motion = clips.Board;
+            waitState.writeDefaultValues = true;
+            var boardState = speedLayer.AddState("Board");
+            boardState.motion = clips.Board;
+            boardState.writeDefaultValues = true;
+            var speedState = speedLayer.AddState("Speed");
+            speedState.motion = clips.Speed;
+            speedState.writeDefaultValues = true;
+            speedState.timeParameterActive = true;
+            speedState.timeParameter = PrmSpeed;
+            speedLayer.defaultState = waitState;
+            Tr(waitState, boardState, c => { c.Eq(PrmDebug, 6); c.If("Grounded"); });
+            Tr(boardState, waitState, c => c.NotEqual(PrmDebug, 6));
+            var boarded = boardState.AddTransition(speedState);
+            boarded.hasExitTime = true;
+            boarded.exitTime = 1f;
+            boarded.duration = 0f;
+            Tr(speedState, waitState, c => c.Less(PrmDebug, 3f));
 
             // Lean the plate only while climbing (JB_Dbg 6).
             var tiltLayer = NewLayer(ac, "JB_Tilt");
@@ -278,6 +300,13 @@ namespace JayT.JumpBoost.Editor
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = PrmOn },
                     value = 1f,
                 },
+                new VRCExpressionsMenu.Control
+                {
+                    name = "Speed",
+                    type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
+                    parameter = new VRCExpressionsMenu.Control.Parameter { name = "" },
+                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = PrmSpeed } },
+                },
             };
             AssetDatabase.CreateAsset(sub, subPath);
 
@@ -306,9 +335,9 @@ namespace JayT.JumpBoost.Editor
                 var plate = new GameObject("Plate");
                 plate.transform.SetParent(tilt.transform, false);
                 var box = plate.AddComponent<BoxCollider>();
-                plate.transform.localPosition = new Vector3(0f, 0f, -DefaultPivot * MaxPivotBack);
+                plate.transform.localPosition = new Vector3(0f, 0f, -BoardPivotBack);
                 box.size = new Vector3(PlateSize, 0f, PlateSize);
-                box.center = new Vector3(0f, -Park, DefaultPivot * MaxPivotBack);
+                box.center = new Vector3(0f, -Park, BoardPivotBack);
                 box.isTrigger = false;
                 plate.SetActive(false);
 
@@ -321,7 +350,7 @@ namespace JayT.JumpBoost.Editor
                 var prms = go.AddComponent<ModularAvatarParameters>();
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmOn, syncType = ParameterSyncType.Bool, localOnly = true, saved = true, defaultValue = 1f, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmTilt, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultTilt, hasExplicitDefaultValue = true });
-                prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmPivot, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultPivot, hasExplicitDefaultValue = true });
+                prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmSpeed, syncType = ParameterSyncType.Float, localOnly = true, saved = true, defaultValue = DefaultSpeed, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmDrop, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultDrop, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmDebug, syncType = ParameterSyncType.Int, localOnly = true, saved = false, defaultValue = 0f, hasExplicitDefaultValue = true });
 

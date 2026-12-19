@@ -2,9 +2,9 @@
 
 VRChat のアバターに入れる、空中を歩いて上り、もう一度ジャンプすると前へ一気に飛ぶ Modular Avatar のプレハブです。操作はジャンプと移動だけです。
 
-A Modular Avatar prefab that lets your VRChat avatar climb through the air by walking, and dash forward on the second jump. You only jump and move. No gestures needed.
+A Modular Avatar prefab that lets your VRChat avatar climb through the air by walking, and dash forward on the second jump. You only jump and move. No gestures needed. The dash speed is set from a menu dial.
 
-> 状態：0.5.0。VRChat の Desktop モード（60fps）で、歩いて上る・止まって浮く・もう一度跳んで前へ飛ぶ動きを、映像と OSC の記録で確かめた。VR モードでも、実際に着て動きを確かめた。
+> 状態：0.6.0。VRChat の Desktop モード（60fps）で、歩いて上る・止まって浮く・もう一度跳んで前へ飛ぶ動きと、速さのダイヤルを、映像と OSC の記録で確かめた。VR モードでは、0.5.0（速さは今の1倍）を実際に着て動きを確かめた。速さのダイヤルは、VR モードではまだ試していない。
 
 ## 要るもの
 
@@ -30,6 +30,7 @@ A Modular Avatar prefab that lets your VRChat avatar climb through the air by wa
 | メニュー | 種類 | 役割 |
 |---|---|---|
 | JumpBoost / JumpBoost | トグル | オンとオフ。既定はオン |
+| JumpBoost / Speed | ダイヤル | 前へ飛ぶ速さ。0〜100% が 0〜8倍。既定は 25%（2倍）。1倍は 0.5.0 の速さ。ワールドを移っても残る |
 
 1. ジャンプする。頂点で、見えない板が足元に坂の形で出る。
 2. 前へ歩く（VR ではスティックを前に倒す）。歩いている間、坂を上り続ける。**歩いた長さで高さが決まる。** 止まると、その高さで浮いたままになる。
@@ -38,6 +39,9 @@ A Modular Avatar prefab that lets your VRChat avatar climb through the air by wa
 - 着地すると、1 に戻ります。
 - 歩いている間は、いくらでも上ります。上限はありません。
 - 2回目のジャンプをするまで、浮いたままです。メニューで JumpBoost をオフにしても板が消え、前へ飛んで着地します。
+- Speed を 0 にすると、立ち止まったままの2回ジャンプでは前へ飛びません。
+- 板に乗ってから0.2秒以内にもう一度ジャンプすると、Speed に関わらず1倍で飛びます。
+- 8倍は、0.1秒ほどで大きな木の所を通り過ぎる速さです。狭いワールドでは、足場の外へ飛び出します。VR では酔いやすいので、低い値から試してください。
 
 平らな所で測った、飛び出したあとの一番高い所（Desktop モード、歩き）：
 
@@ -56,12 +60,14 @@ A Modular Avatar prefab that lets your VRChat avatar climb through the air by wa
 | JB_On | Bool | しない | オンとオフ |
 | JB_Tilt | Float | しない | 調整用。坂の傾き（0〜1 が 0〜60度）。既定は 0.6（36度）。45度では乗れない |
 | JB_Drop | Float | しない | 調整用。板を置く深さ（0〜1 が足元の 0〜5cm 下）。既定は 0.2（1cm 下） |
-| JB_Pivot | Float | しない | 調整用。板の原点を板の後ろへずらす量（0〜1 が 0〜1m）。既定は 0.5 |
+| JB_DashSpeed | Float | しない | 前へ飛ぶ速さ（0〜1 が 0〜8倍）。既定は 0.25（2倍） |
 | JB_Dbg | Int | しない | 状態の番号（0 止める・1 待つ・2 上昇・4 板をどけた直後・5 着地を待つ・6 坂を上る）。OSC で見る用 |
 
 すべて自分の画面だけで動き、同期のパラメータを使いません。
 
 板は、JumpBoost がオンの間ずっと出したままにし、使わないときは足元の 10m 下へどけておきます。出した直後の板には、そのジャンプでは乗れなかったためです。
+
+前へ飛ぶ速さは、板の原点を、足元からどれだけ後ろへずらすかに比例します。0.5m で1倍、4m で8倍です。大きくずらしたまま歩いて板に乗ると弾かれるので、乗って0.2秒は1倍にしておき、そのあと選んだ速さに切り替えます。
 
 2回目のジャンプは、組み込みのパラメータ VelocityY で見分けています。上っている間はほぼ 0 で、跳ぶと約 2.9 になります。上っている途中は、跳んでも Grounded が真のままなので、Grounded は使っていません。
 
