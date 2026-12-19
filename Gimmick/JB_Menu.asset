@@ -24,7 +24,7 @@ MonoBehaviour:
     subMenu: {fileID: 0}
     subParameters: []
     labels: []
-  - name: Speed
+  - name: Wait
     icon: {fileID: 0}
     type: 203
     parameter:
@@ -33,16 +33,5 @@ MonoBehaviour:
     style: 0
     subMenu: {fileID: 0}
     subParameters:
-    - name: JB_Speed
-    labels: []
-  - name: Height
-    icon: {fileID: 0}
-    type: 203
-    parameter:
-      name: 
-    value: 1
-    style: 0
-    subMenu: {fileID: 0}
-    subParameters:
-    - name: JB_Height
+    - name: JB_Wait
     labels: []

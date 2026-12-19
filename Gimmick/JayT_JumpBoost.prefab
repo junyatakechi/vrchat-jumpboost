@@ -175,21 +175,7 @@ MonoBehaviour:
     saved: 1
     hasExplicitDefaultValue: 1
     m_overrideAnimatorDefaults: 0
-  - nameOrPrefix: JB_Speed
-    remapTo: 
-    internalParameter: 0
-    isPrefix: 0
-    syncType: 2
-    localOnly: 1
-    bitWidth: 0
-    representation: 0
-    useCustomLerpDuration: 0
-    customLerpDuration: 0
-    defaultValue: 0.5
-    saved: 1
-    hasExplicitDefaultValue: 1
-    m_overrideAnimatorDefaults: 0
-  - nameOrPrefix: JB_Height
+  - nameOrPrefix: JB_Wait
     remapTo: 
     internalParameter: 0
     isPrefix: 0
