@@ -65,6 +65,8 @@ A Modular Avatar prefab that lets your VRChat avatar climb through the air by wa
 
 2回目のジャンプは、組み込みのパラメータ VelocityY で見分けています。上っている間はほぼ 0 で、跳ぶと約 2.9 になります。上っている途中は、跳んでも Grounded が真のままなので、Grounded は使っていません。
 
+状態の流れと、確かめた結果は、[仕様書](docs/spec.md) にあります。
+
 ## 作り直し
 
 生成物（`Gimmick/` の中身）は `Editor/JumpBoostBuilder.cs` から作れます。パッケージを `file:` で手元に置き、`JayT/JumpBoost/Build Assets` を実行してください。
