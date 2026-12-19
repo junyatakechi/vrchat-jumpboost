@@ -4,7 +4,7 @@ VRChat のアバターに入れる、空中を歩いて上り、もう一度ジ�
 
 A Modular Avatar prefab that lets your VRChat avatar climb through the air by walking, and dash forward on the second jump. You only jump and move. Make a fist to cancel and drop straight down. The dash speed is set from a menu dial.
 
-> 状態：0.7.0。VRChat の Desktop モード（60fps）で、歩いて上る・止まって浮く・もう一度跳んで前へ飛ぶ動きと、速さのダイヤルと、手を握るキャンセルを、映像と OSC の記録で確かめた。VR モードでは、0.5.0 の動きと、0.6.0 の速さのダイヤルを、実際に着て確かめた。キャンセルは、VR モードではまだ試していない。
+> 状態：0.7.0。VRChat の Desktop モード（60fps）で、歩いて上る・止まって浮く・もう一度跳んで前へ飛ぶ動きと、速さのダイヤルと、手を握るキャンセルを、映像と OSC の記録で確かめた。VR モードでも、動き・速さのダイヤル・キャンセルを、実際に着て確かめた。
 
 ## 要るもの
 
