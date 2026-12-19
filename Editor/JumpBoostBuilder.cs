@@ -12,9 +12,9 @@ using VRC.SDKBase;
 namespace JayT.JumpBoost.Editor
 {
     /// <summary>
-    /// Generates the JumpBoost gimmick. From the apex of a jump a plate stays just below the feet. While the player
-    /// walks, the plate leans and the player climbs it. When the player stops, the plate lies flat and the player
-    /// hovers. After the wait time the plate is removed, and the player dashes forward. Installed with Modular Avatar.
+    /// Generates the JumpBoost gimmick. From the apex of a jump a leaning plate stays just below the feet. While the
+    /// player walks, the player climbs it. When the player stops, the player hovers. The next jump removes the plate,
+    /// and the player dashes forward. Installed with Modular Avatar.
     /// </summary>
     public static class JumpBoostBuilder
     {
@@ -25,7 +25,6 @@ namespace JayT.JumpBoost.Editor
         const string PlatePath = TiltPath + "/Plate";
 
         public const string PrmOn = "JB_On";
-        public const string PrmWait = "JB_Wait";
         public const string PrmDebug = "JB_Dbg";
         // Tuning only: how steep the plate leans while climbing, 0..1 maps to 0..MaxTilt degrees.
         public const string PrmTilt = "JB_Tilt";
@@ -46,25 +45,16 @@ namespace JayT.JumpBoost.Editor
         // so a pivot behind the box pushes forward.
         const float MaxPivotBack = 1f;
         const float DefaultPivot = 0.5f;
-        // How long the player hovers after stopping, at JB_Wait = 0 and 1. Removing the plate is what starts the dash:
-        // while the plate is there, the player only moves by walking, whatever VelocityZ says.
-        const float MinWait = 1f / 60f;
-        const float MaxWait = 4f;
-        const float DefaultWait = 0.5f;
-        // On the plate, VelocityX was above 2 while walking forward and 0 after letting go, so it tells the two apart.
-        // It takes a moment to rise after the plate appears, so stopping is not looked at for the first ClimbStart seconds.
-        const float StopVelocity = 0.5f;
-        const float ClimbStart = 0.3f;
-        // While the player walks, the plate leans up towards the front. The plate follows the player, so the player
-        // keeps climbing by walking.
+        // While the plate is there, it leans up towards the front. It follows the player, so the player keeps climbing
+        // by walking, and only moves by walking, whatever VelocityZ says. Removing the plate is what starts the dash.
         const float MaxTilt = 60f;
         // 36 degrees. At 45 degrees the player no longer stands on the plate.
         const float DefaultTilt = 0.6f;
         // The round bottom of the player's capsule. A leaning plate is lowered by this so that it stays outside.
         const float CapsuleRadius = 0.2f;
-        // Rising faster than this from the plate means the player jumped again. The plate is parked, or it
-        // would stop the jump after about 0.1 s.
-        const float RejumpVelocity = 1.5f;
+        // Rising faster than this from the plate means the player jumped again. A jump starts at about 2.9, and
+        // VelocityY stays near 0 while climbing. Grounded is not used: it stays true when jumping while climbing.
+        const float JumpVelocity = 1.5f;
 
         [MenuItem("JayT/JumpBoost/Build Assets")]
         public static void Build()
@@ -110,7 +100,7 @@ namespace JayT.JumpBoost.Editor
         class Clips
         {
             public AnimationClip Off, Parked, Hold, Pivot, Level, Tilt;
-            public Motion Wait, Climb;
+            public Motion Climb;
         }
 
         static Clips BuildClips()
@@ -134,32 +124,18 @@ namespace JayT.JumpBoost.Editor
             BuildTilt(c);
 
             // The plate is under the feet. JB_Drop sets the gap.
-            var climb = NewTree("JB_Climb", BlendTreeType.Simple1D, PrmDrop);
-            climb.AddChild(BuildPlate("JB_Climb_Near", ClimbStart, 0f), 0f);
-            climb.AddChild(BuildPlate("JB_Climb_Far", ClimbStart, -MaxDrop), 1f);
-            c.Climb = climb;
-
-            // A blend tree of clips of different lengths plays for a length between them, so JB_Wait sets the time.
-            var wait = NewTree("JB_Wait", BlendTreeType.FreeformCartesian2D, PrmWait);
-            wait.blendParameterY = PrmDrop;
-            wait.AddChild(BuildPlate("JB_Wait_Short_Near", MinWait, 0f), new Vector2(0f, 0f));
-            wait.AddChild(BuildPlate("JB_Wait_Long_Near", MaxWait, 0f), new Vector2(1f, 0f));
-            wait.AddChild(BuildPlate("JB_Wait_Short_Far", MinWait, -MaxDrop), new Vector2(0f, 1f));
-            wait.AddChild(BuildPlate("JB_Wait_Long_Far", MaxWait, -MaxDrop), new Vector2(1f, 1f));
-            c.Wait = wait;
-            return c;
-        }
-
-        static BlendTree NewTree(string name, BlendTreeType type, string parameter)
-        {
-            return new BlendTree
+            var climb = new BlendTree
             {
-                name = name,
-                blendType = type,
-                blendParameter = parameter,
+                name = "JB_Climb",
+                blendType = BlendTreeType.Simple1D,
+                blendParameter = PrmDrop,
                 useAutomaticThresholds = false,
                 hideFlags = HideFlags.HideInHierarchy,
             };
+            climb.AddChild(BuildPlate("JB_Climb_Near", 1f / 60f, 0f), 0f);
+            climb.AddChild(BuildPlate("JB_Climb_Far", 1f / 60f, -MaxDrop), 1f);
+            c.Climb = climb;
+            return c;
         }
 
         // Level keeps the plate flat. Tilt is read by JB_Tilt through motion time: 0 is flat, 1 is MaxTilt degrees.
@@ -225,52 +201,37 @@ namespace JayT.JumpBoost.Editor
             AssetDatabase.DeleteAsset(path);
             var ac = AnimatorController.CreateAnimatorControllerAtPath(path);
             ac.RemoveLayer(0);
-            AssetDatabase.AddObjectToAsset(clips.Wait, ac);
             AssetDatabase.AddObjectToAsset(clips.Climb, ac);
 
             ac.AddParameter(PrmOn, AnimatorControllerParameterType.Bool);
-            ac.AddParameter(PrmWait, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmDebug, AnimatorControllerParameterType.Int);
             ac.AddParameter(PrmPivot, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmDrop, AnimatorControllerParameterType.Float);
             ac.AddParameter(PrmTilt, AnimatorControllerParameterType.Float);
             ac.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
             ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
-            ac.AddParameter("VelocityX", AnimatorControllerParameterType.Float);
             ac.AddParameter("VelocityY", AnimatorControllerParameterType.Float);
 
-            // Landing on the plate makes Grounded true, so the plate is removed by time, not by Grounded.
             var sm = NewLayer(ac, "JB_Dash");
             var off = State(sm, "Off", clips.Off, 0);
             var armed = State(sm, "Armed", clips.Parked, 1);
             var rising = State(sm, "Rising", clips.Parked, 2);
-            var wait = State(sm, "Wait", clips.Wait, 3);
-            var done = State(sm, "Done", clips.Hold, 4);
+            var dash = State(sm, "Dash", clips.Hold, 4);
             var settle = State(sm, "Settle", clips.Parked, 5);
-            var climbStart = State(sm, "ClimbStart", clips.Climb, 6);
             var climb = State(sm, "Climb", clips.Climb, 6);
-            var rejump = State(sm, "Rejump", clips.Parked, 7);
             sm.defaultState = off;
 
             Tr(off, armed, c => { c.If(PrmOn); c.If("IsLocal"); });
             Tr(armed, off, c => c.IfNot(PrmOn));
             Tr(armed, rising, c => { c.IfNot("Grounded"); c.Greater("VelocityY", 0.1f); });
-            Tr(rising, climbStart, c => c.Less("VelocityY", 0f));
+            Tr(rising, climb, c => c.Less("VelocityY", 0f));
             Tr(rising, settle, c => c.If("Grounded"));
-            foreach (var onPlate in new[] { climbStart, climb, wait })
-            {
-                Tr(onPlate, off, c => c.IfNot(PrmOn));
-                // Jumping again from the plate adds one normal jump, then climbs or hovers again.
-                Tr(onPlate, rejump, c => { c.IfNot("Grounded"); c.Greater("VelocityY", RejumpVelocity); });
-            }
-            AtEnd(climbStart, climb);
-            Tr(climb, wait, c => { c.Less("VelocityX", StopVelocity); c.Greater("VelocityX", -StopVelocity); });
-            Tr(wait, climb, c => c.Greater("VelocityX", StopVelocity));
-            Tr(wait, climb, c => c.Less("VelocityX", -StopVelocity));
-            Tr(rejump, climbStart, c => c.Less("VelocityY", 0f));
-            Tr(rejump, settle, c => c.If("Grounded"));
-            AtEnd(wait, done);
-            AtEnd(done, settle);
+            Tr(climb, off, c => c.IfNot(PrmOn));
+            Tr(climb, dash, c => c.Greater("VelocityY", JumpVelocity));
+            var dashEnd = dash.AddTransition(settle);
+            dashEnd.hasExitTime = true;
+            dashEnd.exitTime = 1f;
+            dashEnd.duration = 0f;
             Tr(settle, armed, c => c.If("Grounded"));
 
             // Pivot offset, set by JB_Pivot through motion time.
@@ -317,13 +278,6 @@ namespace JayT.JumpBoost.Editor
                     parameter = new VRCExpressionsMenu.Control.Parameter { name = PrmOn },
                     value = 1f,
                 },
-                new VRCExpressionsMenu.Control
-                {
-                    name = "Wait",
-                    type = VRCExpressionsMenu.Control.ControlType.RadialPuppet,
-                    parameter = new VRCExpressionsMenu.Control.Parameter { name = "" },
-                    subParameters = new[] { new VRCExpressionsMenu.Control.Parameter { name = PrmWait } },
-                },
             };
             AssetDatabase.CreateAsset(sub, subPath);
 
@@ -366,7 +320,6 @@ namespace JayT.JumpBoost.Editor
 
                 var prms = go.AddComponent<ModularAvatarParameters>();
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmOn, syncType = ParameterSyncType.Bool, localOnly = true, saved = true, defaultValue = 1f, hasExplicitDefaultValue = true });
-                prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmWait, syncType = ParameterSyncType.Float, localOnly = true, saved = true, defaultValue = DefaultWait, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmTilt, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultTilt, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmPivot, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultPivot, hasExplicitDefaultValue = true });
                 prms.parameters.Add(new ParameterConfig { nameOrPrefix = PrmDrop, syncType = ParameterSyncType.Float, localOnly = true, saved = false, defaultValue = DefaultDrop, hasExplicitDefaultValue = true });
@@ -396,14 +349,6 @@ namespace JayT.JumpBoost.Editor
             public void Less(string p, float v) => _t.AddCondition(AnimatorConditionMode.Less, v, p);
             public void Eq(string p, int v) => _t.AddCondition(AnimatorConditionMode.Equals, v, p);
             public void NotEqual(string p, int v) => _t.AddCondition(AnimatorConditionMode.NotEqual, v, p);
-        }
-
-        static void AtEnd(AnimatorState from, AnimatorState to)
-        {
-            var t = from.AddTransition(to);
-            t.hasExitTime = true;
-            t.exitTime = 1f;
-            t.duration = 0f;
         }
 
         static void Tr(AnimatorState from, AnimatorState to, System.Action<Cond> conds)
