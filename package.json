@@ -1,8 +1,8 @@
 {
   "name": "com.jayt.vrchat-jumpboost",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "displayName": "JayT JumpBoost",
-  "description": "A Modular Avatar prefab that lets a VRChat avatar climb through the air by walking, and dash forward on the second jump. The dash speed is set from an Expression menu radial.",
+  "description": "A Modular Avatar prefab that lets a VRChat avatar climb through the air by walking, and dash forward on the second jump. The dash speed is set from an Expression menu radial. Making a fist while climbing cancels it.",
   "unity": "2022.3",
   "dependencies": {},
   "vpmDependencies": {

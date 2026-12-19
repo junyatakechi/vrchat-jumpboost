@@ -46,9 +46,11 @@ namespace JayT.JumpBoost.Editor
         const float MaxPivotBack = 4f;
         const float DefaultSpeed = 0.25f;
         // At 3 times or more, a walking player is thrown off at the moment of landing on the plate. So the player lands
-        // at BoardPivotBack, and the chosen speed is set BoardTime after landing, which does not throw the player off.
+        // at BoardPivotBack, and BoardTime after landing the speed moves to the chosen one over RampTime. Moving the
+        // pivot at once sometimes throws off a player who stands still.
         const float BoardPivotBack = 0.5f;
-        const float BoardTime = 0.2f;
+        const float BoardTime = 0.1f;
+        const float RampTime = 0.25f;
         // While the plate is there, it leans up towards the front. It follows the player, so the player keeps climbing
         // by walking, and only moves by walking, whatever VelocityZ says. Removing the plate is what starts the dash.
         const float MaxTilt = 60f;
@@ -59,6 +61,11 @@ namespace JayT.JumpBoost.Editor
         // Rising faster than this from the plate means the player jumped again. A jump starts at about 2.9, and
         // VelocityY stays near 0 while climbing. Grounded is not used: it stays true when jumping while climbing.
         const float JumpVelocity = 1.5f;
+        // Making a fist while climbing cancels: the player drops straight down. Removing the plate from under a walking
+        // player always leaves some forward speed, so locomotion is first disabled for this long on the plate, and
+        // stays disabled until the plate is surely gone.
+        const float CancelTime = 0.1f;
+        const int Fist = 1;
 
         [MenuItem("JayT/JumpBoost/Build Assets")]
         public static void Build()
@@ -103,7 +110,7 @@ namespace JayT.JumpBoost.Editor
 
         class Clips
         {
-            public AnimationClip Off, Parked, Hold, Board, Speed, Level, Tilt;
+            public AnimationClip Off, Parked, Hold, Board, Speed, Still, Cancel, Level, Tilt;
             public Motion Climb;
         }
 
@@ -128,6 +135,12 @@ namespace JayT.JumpBoost.Editor
             c.Speed = NewClip("JB_DashSpeed", 1f, false);
             SetCurve(c.Speed, typeof(Transform), "m_LocalPosition.z", Line(0f, -MaxPivotBack), false);
             SetCurve(c.Speed, typeof(BoxCollider), "m_Center.z", Line(0f, MaxPivotBack), false);
+
+            c.Still = NewClip("JB_Still", 1f / 60f, false);
+            SetConst(c.Still, typeof(Transform), "m_LocalPosition.z", 0f, 1f / 60f);
+            SetConst(c.Still, typeof(BoxCollider), "m_Center.z", 0f, 1f / 60f);
+
+            c.Cancel = BuildPlate("JB_Cancel", CancelTime, -DefaultDrop * MaxDrop);
 
             BuildTilt(c);
 
@@ -219,6 +232,8 @@ namespace JayT.JumpBoost.Editor
             ac.AddParameter("IsLocal", AnimatorControllerParameterType.Bool);
             ac.AddParameter("Grounded", AnimatorControllerParameterType.Bool);
             ac.AddParameter("VelocityY", AnimatorControllerParameterType.Float);
+            ac.AddParameter("GestureLeft", AnimatorControllerParameterType.Int);
+            ac.AddParameter("GestureRight", AnimatorControllerParameterType.Int);
 
             var sm = NewLayer(ac, "JB_Dash");
             var off = State(sm, "Off", clips.Off, 0);
@@ -226,20 +241,44 @@ namespace JayT.JumpBoost.Editor
             var rising = State(sm, "Rising", clips.Parked, 2);
             var dash = State(sm, "Dash", clips.Hold, 4);
             var settle = State(sm, "Settle", clips.Parked, 5);
-            var climb = State(sm, "Climb", clips.Climb, 6);
+            // A hand that was already a fist when climbing started does not cancel until it opens once.
+            // Index: 1 = the left hand is still held, 2 = the right hand is still held.
+            var climb = new AnimatorState[4];
+            var climbNames = new[] { "Climb", "ClimbLeftHeld", "ClimbRightHeld", "ClimbBothHeld" };
+            for (int i = 0; i < 4; i++) climb[i] = State(sm, climbNames[i], clips.Climb, 6);
+            var cancel = State(sm, "Cancel", clips.Cancel, 7);
+            var drop = State(sm, "Drop", clips.Hold, 3);
             sm.defaultState = off;
+            Locomotion(cancel, true);
+            Locomotion(drop, true);
+            foreach (var state in new[] { off, armed, settle }) Locomotion(state, false);
 
             Tr(off, armed, c => { c.If(PrmOn); c.If("IsLocal"); });
             Tr(armed, off, c => c.IfNot(PrmOn));
             Tr(armed, rising, c => { c.IfNot("Grounded"); c.Greater("VelocityY", 0.1f); });
-            Tr(rising, climb, c => c.Less("VelocityY", 0f));
+            for (int i = 0; i < 4; i++)
+            {
+                var held = i;
+                Tr(rising, climb[i], c =>
+                {
+                    c.Less("VelocityY", 0f);
+                    if ((held & 1) != 0) c.Eq("GestureLeft", Fist); else c.NotEqual("GestureLeft", Fist);
+                    if ((held & 2) != 0) c.Eq("GestureRight", Fist); else c.NotEqual("GestureRight", Fist);
+                });
+            }
             Tr(rising, settle, c => c.If("Grounded"));
-            Tr(climb, off, c => c.IfNot(PrmOn));
-            Tr(climb, dash, c => c.Greater("VelocityY", JumpVelocity));
-            var dashEnd = dash.AddTransition(settle);
-            dashEnd.hasExitTime = true;
-            dashEnd.exitTime = 1f;
-            dashEnd.duration = 0f;
+            for (int i = 0; i < 4; i++)
+            {
+                Tr(climb[i], off, c => c.IfNot(PrmOn));
+                Tr(climb[i], dash, c => c.Greater("VelocityY", JumpVelocity));
+                if ((i & 1) != 0) Tr(climb[i], climb[i & ~1], c => c.NotEqual("GestureLeft", Fist));
+                else Tr(climb[i], cancel, c => c.Eq("GestureLeft", Fist));
+                if ((i & 2) != 0) Tr(climb[i], climb[i & ~2], c => c.NotEqual("GestureRight", Fist));
+                else Tr(climb[i], cancel, c => c.Eq("GestureRight", Fist));
+            }
+            AtEnd(cancel, drop);
+            AtEnd(drop, settle);
+            AtEnd(dash, settle);
             Tr(settle, armed, c => c.If("Grounded"));
 
             // Dash speed, set by JB_DashSpeed through motion time once the player stands on the plate. It stays until
@@ -256,16 +295,21 @@ namespace JayT.JumpBoost.Editor
             speedState.writeDefaultValues = true;
             speedState.timeParameterActive = true;
             speedState.timeParameter = PrmSpeed;
+            // Cancelling (JB_Dbg 7) puts the pivot under the feet, so nothing pushes the player forward.
+            var stillState = speedLayer.AddState("Still");
+            stillState.motion = clips.Still;
+            stillState.writeDefaultValues = true;
             speedLayer.defaultState = waitState;
+            foreach (var from in new[] { waitState, boardState, speedState }) Tr(from, stillState, c => c.Eq(PrmDebug, 7));
+            Tr(stillState, waitState, c => c.Less(PrmDebug, 3f));
             Tr(waitState, boardState, c => { c.Eq(PrmDebug, 6); c.If("Grounded"); });
             Tr(boardState, waitState, c => c.NotEqual(PrmDebug, 6));
-            var boarded = boardState.AddTransition(speedState);
-            boarded.hasExitTime = true;
-            boarded.exitTime = 1f;
-            boarded.duration = 0f;
+            var boarded = AtEnd(boardState, speedState);
+            boarded.duration = RampTime;
+            boarded.interruptionSource = TransitionInterruptionSource.Destination;
             Tr(speedState, waitState, c => c.Less(PrmDebug, 3f));
 
-            // Lean the plate only while climbing (JB_Dbg 6).
+            // Lean the plate only while climbing and cancelling (JB_Dbg 6 and 7).
             var tiltLayer = NewLayer(ac, "JB_Tilt");
             var level = tiltLayer.AddState("Level");
             level.motion = clips.Level;
@@ -276,8 +320,8 @@ namespace JayT.JumpBoost.Editor
             tilted.timeParameterActive = true;
             tilted.timeParameter = PrmTilt;
             tiltLayer.defaultState = level;
-            Tr(level, tilted, c => c.Eq(PrmDebug, 6));
-            Tr(tilted, level, c => c.NotEqual(PrmDebug, 6));
+            Tr(level, tilted, c => c.Greater(PrmDebug, 5f));
+            Tr(tilted, level, c => c.Less(PrmDebug, 6f));
 
             EditorUtility.SetDirty(ac);
             return ac;
@@ -390,6 +434,16 @@ namespace JayT.JumpBoost.Editor
             conds(new Cond(t));
         }
 
+        static AnimatorStateTransition AtEnd(AnimatorState from, AnimatorState to)
+        {
+            var t = from.AddTransition(to);
+            t.hasExitTime = true;
+            t.exitTime = 1f;
+            t.duration = 0f;
+            t.hasFixedDuration = true;
+            return t;
+        }
+
         static AnimatorStateMachine NewLayer(AnimatorController ac, string name)
         {
             var sm = new AnimatorStateMachine { name = name, hideFlags = HideFlags.HideInHierarchy };
@@ -415,6 +469,11 @@ namespace JayT.JumpBoost.Editor
                 },
             };
             return s;
+        }
+
+        static void Locomotion(AnimatorState state, bool disable)
+        {
+            state.AddStateMachineBehaviour<VRCAnimatorLocomotionControl>().disableLocomotion = disable;
         }
 
         static AnimationClip NewClip(string name, float length, bool loop)
